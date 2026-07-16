@@ -1,6 +1,7 @@
 package lego
 
 import (
+	"context"
 	"errors"
 	"net/url"
 
@@ -73,4 +74,34 @@ func NewClient(config *Config) (*Client, error) {
 // GetServerMetadata returns the current server metadata from the Directory.
 func (c *Client) GetServerMetadata() acme.Meta {
 	return c.core.GetDirectory().Meta
+}
+
+// NewOrderForDomains creates a new ACME order for domains without driving it
+// through the challenge/finalize flow. It exists so that callers can inspect
+// the returned authorizations before committing to an issuance, e.g. a
+// CA-capability preflight probe that only needs to look at which challenge
+// types are offered.
+//
+// IMPORTANT: this method is experimental and may change without notice.
+func (c *Client) NewOrderForDomains(ctx context.Context, domains []string) (*acme.ExtendedOrder, error) {
+	order, err := c.core.Orders.New(ctx, domains, nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return &order, nil
+}
+
+// FetchAuthorization fetches a single ACME authorization by URL. It exposes
+// the underlying Authorizations service to library consumers that need to
+// inspect challenges outside of the normal Obtain/Renew flow.
+//
+// IMPORTANT: this method is experimental and may change without notice.
+func (c *Client) FetchAuthorization(ctx context.Context, authzURL string) (*acme.Authorization, error) {
+	authz, err := c.core.Authorizations.Get(ctx, authzURL)
+	if err != nil {
+		return nil, err
+	}
+
+	return &authz, nil
 }
