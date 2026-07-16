@@ -7,8 +7,10 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"reflect"
 	"sort"
 	"testing"
+	"time"
 
 	"github.com/go-acme/lego/v5/acme"
 	"github.com/go-acme/lego/v5/acme/api"
@@ -339,4 +341,53 @@ type solverMock struct{}
 
 func (s *solverMock) Solve(ctx context.Context, authz acme.Authorization) error {
 	return nil
+}
+
+type fakePersistProvider struct{}
+
+func (fakePersistProvider) Persist(_ context.Context, _, _ string) error {
+	return nil
+}
+
+func (fakePersistProvider) Timeout() (time.Duration, time.Duration) {
+	return 30 * time.Second, 2 * time.Second
+}
+
+func TestSolverManager_SetDNSPersist01Provider_RegistersSolver(t *testing.T) {
+	sm := &SolverManager{solvers: map[challenge.Type]solver{}, core: &api.Core{}}
+	err := sm.SetDNSPersist01Provider(fakePersistProvider{})
+	if err != nil {
+		t.Fatalf("SetDNSPersist01Provider err: %v", err)
+	}
+	if _, ok := sm.solvers[challenge.DNSPersist01]; !ok {
+		t.Fatal("dns-persist-01 solver not registered")
+	}
+}
+
+// TestSolverManager_SetDNSPersist01Provider_InjectsProvider verifies that the
+// caller-supplied provider is the one actually wired into the challenge,
+// not the built-in stdin/wait manual provider.
+func TestSolverManager_SetDNSPersist01Provider_InjectsProvider(t *testing.T) {
+	sm := &SolverManager{solvers: map[challenge.Type]solver{}, core: &api.Core{}}
+	fake := fakePersistProvider{}
+	if err := sm.SetDNSPersist01Provider(fake); err != nil {
+		t.Fatalf("SetDNSPersist01Provider err: %v", err)
+	}
+
+	got, ok := sm.solvers[challenge.DNSPersist01]
+	if !ok {
+		t.Fatal("dns-persist-01 solver not registered")
+	}
+
+	chlgVal := reflect.ValueOf(got).Elem()
+	providerField := chlgVal.FieldByName("provider")
+	if !providerField.IsValid() {
+		t.Skip("provider field not found (dnspersist01 内部结构可能变了); behavior verification needs a deeper mock")
+	}
+
+	// Bypass the private-field access restriction via unsafe.Pointer.
+	actual := reflect.NewAt(providerField.Type(), providerField.Addr().UnsafePointer()).Elem().Interface()
+	if actual != challenge.PersistentProvider(fake) {
+		t.Fatalf("expected our fake provider to be injected, got %T", actual)
+	}
 }

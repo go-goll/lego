@@ -84,6 +84,27 @@ func (c *SolverManager) SetDNSPersist01(opts ...dnspersist01.ChallengeOption) er
 	return nil
 }
 
+// SetDNSPersist01Provider configures the dns-persist-01 challenge solver
+// with a caller-supplied PersistentProvider. It is equivalent to
+// SetDNSPersist01 but injects a custom provider instead of the built-in
+// stdin/wait manual one, so library consumers can drive the challenge from
+// their own DNS APIs or UI channels.
+//
+// IMPORTANT: this method is experimental and may change without notice.
+func (c *SolverManager) SetDNSPersist01Provider(
+	provider challenge.PersistentProvider,
+	opts ...dnspersist01.ChallengeOption,
+) error {
+	chlg, err := dnspersist01.NewChallenge(c.core, validate, provider, opts...)
+	if err != nil {
+		return err
+	}
+
+	c.solvers[challenge.DNSPersist01] = chlg
+
+	return nil
+}
+
 // Remove removes a challenge type from the available solvers.
 func (c *SolverManager) Remove(chlgType challenge.Type) {
 	delete(c.solvers, chlgType)
